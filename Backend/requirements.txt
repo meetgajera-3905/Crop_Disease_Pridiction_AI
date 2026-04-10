@@ -3,6 +3,7 @@ uvicorn
 torch
 torchvision
 pillow
+opencv-python
 slowapi
 python-multipart
 matplotlib

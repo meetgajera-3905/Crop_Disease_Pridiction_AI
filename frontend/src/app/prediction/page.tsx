@@ -2,12 +2,28 @@
 
 import styles from "./page.module.css";
 import React, { useState } from 'react';
-import { getDiseaseInfo, DiseaseInfo } from './diseaseInfo';
+
+type PredictionResult = {
+  class: string;
+  class_name?: string;
+  confidence: number;
+  reason: string;
+  solution: string;
+  alert: boolean;
+  frame_number?: number;
+};
+
+type VideoResponse = {
+  total_frames: number;
+  sampled_frames: number;
+  predictions: PredictionResult[];
+};
 
 export default function PredictionPage() {
+  const [uploadType, setUploadType] = useState<"image" | "video">("image");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [prediction, setPrediction] = useState<{ class: string, confidence: number } | null>(null);
-  const [diseaseInfo, setDiseaseInfo] = useState<DiseaseInfo | null>(null);
+  const [prediction, setPrediction] = useState<PredictionResult | null>(null);
+  const [videoResult, setVideoResult] = useState<VideoResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -16,9 +32,15 @@ export default function PredictionPage() {
     if (e.target.files && e.target.files.length > 0) {
       const file = e.target.files[0];
       setSelectedFile(file);
-      setPreviewUrl(URL.createObjectURL(file));
+
+      if (file.type.startsWith("image/")) {
+        setPreviewUrl(URL.createObjectURL(file));
+      } else {
+        setPreviewUrl(null);
+      }
+
       setPrediction(null);
-      setDiseaseInfo(null);
+      setVideoResult(null);
       setError(null);
     }
   };
@@ -29,13 +51,15 @@ export default function PredictionPage() {
     setLoading(true);
     setError(null);
     setPrediction(null);
-    setDiseaseInfo(null);
+    setVideoResult(null);
 
     const formData = new FormData();
     formData.append("file", selectedFile);
 
     try {
-      const response = await fetch("http://localhost:8000/predict", {
+      const endpoint = uploadType === "image" ? "predict" : "predict-video";
+
+      const response = await fetch(`http://localhost:8000/${endpoint}`, {
         method: "POST",
         body: formData,
       });
@@ -45,9 +69,19 @@ export default function PredictionPage() {
       }
 
       const data = await response.json();
-      setPrediction(data);
-      if (data && data.class) {
-        setDiseaseInfo(getDiseaseInfo(data.class));
+
+      if (uploadType === "image") {
+        setPrediction(data as PredictionResult);
+        if (data.alert) {
+          alert("Disease is out of the trained classes or confidence is low.");
+        }
+      } else {
+        const videoData = data as VideoResponse;
+        setVideoResult(videoData);
+
+        if (videoData.predictions.some((item) => item.alert)) {
+          alert("Some frames are out of the trained disease classes or have low confidence.");
+        }
       }
     } catch (err: any) {
       setError(err.message || "An error occurred during diagnosis.");
@@ -57,7 +91,7 @@ export default function PredictionPage() {
   };
 
   const handleDownloadReport = () => {
-    if (!prediction || !diseaseInfo) return;
+    if (!prediction) return;
 
     const reportContent = `
 <!DOCTYPE html>
@@ -142,7 +176,7 @@ export default function PredictionPage() {
 
     <div class="card">
         <h2 class="card-title">Diagnosis Overview</h2>
-        <div class="result-highlight">${diseaseInfo.class_name}</div>
+      <div class="result-highlight">${prediction.class_name || prediction.class}</div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px;">
             <span style="font-weight: 600;">Confidence Level:</span>
             <span style="color: #15d865; font-weight: bold;">${(prediction.confidence * 100).toFixed(1)}%</span>
@@ -154,12 +188,12 @@ export default function PredictionPage() {
 
     <div class="card">
         <h2 class="card-title">Pathogen Analysis</h2>
-        <p>${diseaseInfo.disease_reason.replace(/\n/g, '<br/>')}</p>
+    <p>${prediction.reason.replace(/\n/g, '<br/>')}</p>
     </div>
 
     <div class="card">
         <h2 class="card-title">Action Protocol & Suggested Solution</h2>
-        <p style="white-space: pre-wrap;">${diseaseInfo.suggested_solution}</p>
+    <p style="white-space: pre-wrap;">${prediction.solution}</p>
     </div>
 
     <div class="footer">
@@ -173,7 +207,7 @@ export default function PredictionPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Crop_Health_Report_${diseaseInfo.class_name.replace(/\s+/g, '_')}.html`;
+    link.download = `Crop_Health_Report_${(prediction.class_name || prediction.class).replace(/\s+/g, '_')}.html`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -185,10 +219,10 @@ export default function PredictionPage() {
       <div className={styles.header}>
         <h1 className={styles.pageTitle}>Crop Health Prediction</h1>
         <p className={styles.pageSubtitle}>
-          Upload a photo of your crop to identify potential diseases and receive professional treatment advice.
+          Upload an image or video of your crop to identify diseases and get solution guidance.
           <br/>
           <span style={{ fontSize: '0.9em', display: 'block', marginTop: '8px' }}>
-            <strong>Note:</strong> For best results, upload an image of a <strong>single detached leaf</strong> rather than a leaf attached to the plant.
+            <strong>Note:</strong> For best results, keep the leaf clearly visible and well-lit.
           </span>
         </p>
       </div>
@@ -198,6 +232,35 @@ export default function PredictionPage() {
         <div className={styles.uploadColumn}>
           {/* Upload Card */}
           <div className={styles.uploadWrapper}>
+            <div className={styles.modeSwitch}>
+              <button
+                type="button"
+                className={`${styles.modeBtn} ${uploadType === "image" ? styles.modeBtnActive : ""}`}
+                onClick={() => {
+                  setUploadType("image");
+                  setSelectedFile(null);
+                  setPreviewUrl(null);
+                  setPrediction(null);
+                  setVideoResult(null);
+                }}
+              >
+                Image
+              </button>
+              <button
+                type="button"
+                className={`${styles.modeBtn} ${uploadType === "video" ? styles.modeBtnActive : ""}`}
+                onClick={() => {
+                  setUploadType("video");
+                  setSelectedFile(null);
+                  setPreviewUrl(null);
+                  setPrediction(null);
+                  setVideoResult(null);
+                }}
+              >
+                Video
+              </button>
+            </div>
+
             <div className={styles.uploadArea} style={{ position: 'relative' }}>
               {previewUrl ? (
                 <img src={previewUrl} alt="Crop preview" style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', top: 0, left: 0, borderRadius: '8px', zIndex: 1 }} />
@@ -210,11 +273,15 @@ export default function PredictionPage() {
                     <line x1="12" y1="3" x2="12" y2="15"></line>
                   </svg>
                 </div>
-                <h3>{previewUrl ? 'Change Image' : 'Upload Crop Image'}</h3>
-                <p>Drag and drop or click to select a JPG/PNG<br/>file (max 10MB)</p>
+                <h3>{selectedFile ? 'Change File' : `Upload Crop ${uploadType === "image" ? "Image" : "Video"}`}</h3>
+                <p>
+                  {uploadType === "image"
+                    ? 'Select JPG/PNG image file (max 10MB)'
+                    : 'Select MP4/MOV/AVI video file'}
+                </p>
                 <input 
                   type="file" 
-                  accept="image/jpeg, image/png" 
+                  accept={uploadType === "image" ? "image/jpeg, image/png" : "video/mp4,video/quicktime,video/x-msvideo"}
                   onChange={handleFileChange} 
                   style={{ display: 'none' }} 
                   id="fileInput" 
@@ -224,7 +291,7 @@ export default function PredictionPage() {
                   style={{ marginTop: '16px' }} 
                   onClick={() => document.getElementById('fileInput')?.click()}
                 >
-                  Select Image
+                  Select File
                 </button>
               </div>
             </div>
@@ -243,7 +310,7 @@ export default function PredictionPage() {
                     <circle cx="8.5" cy="8.5" r="1.5"></circle>
                     <polyline points="21 15 16 10 5 21"></polyline>
                   </svg>
-                  Analyze Plant Health
+                  Analyze {uploadType === "image" ? "Image" : "Video"}
                 </>
               )}
             </button>
@@ -254,7 +321,7 @@ export default function PredictionPage() {
         {/* Right Column - Results Section */}
         <div className={styles.resultsColumn}>
           {/* Diagnosis Agent Card */}
-          <div className={styles.agentCard} style={{ opacity: prediction ? 1 : 0.6 }}>
+          <div className={styles.agentCard} style={{ opacity: (prediction || videoResult) ? 1 : 0.6 }}>
             <div className={styles.agentHeader}>
               <div className={styles.agentInfo}>
                 <div className={styles.agentIcon}>
@@ -266,13 +333,14 @@ export default function PredictionPage() {
                   <h3 className={styles.agentTitle}>AI Diagnosis Agent</h3>
                   <div className={styles.activeStream}>
                     <span className={styles.pulseDot} style={{ animation: loading ? 'pulse 1s infinite' : 'none' }}></span>
-                    {loading ? 'ANALYZING...' : (prediction ? 'RESULTS READY' : 'WAITING FOR INPUT')}
+                    {loading ? 'ANALYZING...' : (prediction || videoResult ? 'RESULTS READY' : 'WAITING FOR INPUT')}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className={styles.diagnosisBody}>
+            {uploadType === "image" ? (
+              <div className={styles.diagnosisBody}>
               {/* Classification */}
               <div className={styles.resultRow}>
                 <div className={styles.rowIcon}>
@@ -280,7 +348,7 @@ export default function PredictionPage() {
                 </div>
                 <div className={styles.rowContent}>
                   <div className={styles.label}>CLASSIFICATION</div>
-                  <h3 className={styles.value}>{diseaseInfo ? diseaseInfo.class_name : '---'}</h3>
+                  <h3 className={styles.value}>{prediction ? (prediction.class_name || prediction.class) : '---'}</h3>
                 </div>
               </div>
 
@@ -292,7 +360,7 @@ export default function PredictionPage() {
                 <div className={styles.rowContent} style={{ width: '100%' }}>
                   <div className={styles.confidenceHeader}>
                     <div className={styles.label}>CONFIDENCE LEVEL</div>
-                    <div className={styles.confidenceValue}>{prediction ? `${(prediction.confidence * 100).toFixed(1)}%` : '--%'}</div>
+                    <div className={styles.confidenceValue}>{prediction ? `${(prediction.confidence * 100).toFixed(2)}%` : '--%'}</div>
                   </div>
                   <div className={styles.progressBar}>
                     <div className={styles.progressFill} style={{ width: prediction ? `${prediction.confidence * 100}%` : '0%' }}></div>
@@ -308,7 +376,7 @@ export default function PredictionPage() {
                 <div className={styles.rowContent}>
                   <div className={styles.label}>PATHOGEN ANALYSIS</div>
                   <div className={styles.analysisBox}>
-                    {diseaseInfo ? diseaseInfo.disease_reason : 'Upload an image and run analysis to view detailed pathogen insights.'}
+                    {prediction ? prediction.reason : 'Upload an image and run analysis to view detailed pathogen insights.'}
                   </div>
                 </div>
               </div>
@@ -321,10 +389,10 @@ export default function PredictionPage() {
                 <div className={styles.rowContent}>
                   <div className={styles.label}>ACTION PROTOCOL</div>
                   <div className={styles.protocolList}>
-                    {diseaseInfo ? (
+                    {prediction ? (
                       <div className={styles.protocolItem}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--primary-green)" strokeWidth="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        {diseaseInfo.suggested_solution}
+                        {prediction.solution}
                       </div>
                     ) : (
                        <div className={styles.protocolItem} style={{ color: '#9CA3AF' }}>
@@ -334,11 +402,36 @@ export default function PredictionPage() {
                   </div>
                 </div>
               </div>
-            </div>
+              </div>
+            ) : (
+              <div className={styles.diagnosisBody}>
+                <div className={styles.label}>VIDEO FRAME OUTPUTS</div>
+                {videoResult ? (
+                  <>
+                    <div className={styles.analysisBox}>
+                      Total Frames: {videoResult.total_frames} | Sampled Frames: {videoResult.sampled_frames}
+                    </div>
+                    <div className={styles.videoResultsList}>
+                      {videoResult.predictions.map((item, index) => (
+                        <div className={styles.frameCard} key={`${item.frame_number}-${index}`}>
+                          <strong>Frame {item.frame_number}</strong>
+                          <div>Class: {item.class_name || item.class}</div>
+                          <div>Confidence: {(item.confidence * 100).toFixed(2)}%</div>
+                          <div>Reason: {item.reason}</div>
+                          <div>Solution: {item.solution}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className={styles.analysisBox}>Upload a video and run analysis to see frame-wise results.</div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Diagnosis Summary Banner */}
-          {prediction && (
+          {prediction && uploadType === "image" && (
             <div className={styles.summaryBanner}>
               <div className={styles.summaryHeader}>
                 <div className={styles.summaryIcon}>
@@ -347,7 +440,7 @@ export default function PredictionPage() {
                 <h3 className={styles.summaryTitle}>Diagnosis Summary</h3>
               </div>
               <p className={styles.summaryText}>
-                Your crop is showing indicators of <strong>{diseaseInfo?.class_name ? diseaseInfo.class_name : 'an unknown condition'}</strong>. Follow the action protocol to manage plant health.
+                Your crop is showing indicators of <strong>{prediction.class_name || prediction.class}</strong>. Follow the action protocol to manage plant health.
               </p>
               <div className={styles.summaryActions}>
                 <button className={`btn-primary ${styles.downloadBtn}`} onClick={handleDownloadReport}>

@@ -47,6 +47,28 @@
     box-shadow: var(--shadow-sm);
 }
 
+.modeSwitch {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.modeBtn {
+    flex: 1;
+    border: 1px solid var(--border-color);
+    background: #F9FAFB;
+    color: var(--text-dark);
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    font-weight: 700;
+}
+
+.modeBtnActive {
+    background: #E8F8EE;
+    border-color: var(--primary-green);
+    color: var(--primary-green-hover);
+}
+
 .uploadArea {
     border: 2px dashed #A7F3D0;
     border-radius: var(--radius-md);
@@ -350,6 +372,23 @@
 
 .downloadBtn {
     flex: 1;
+}
+
+.videoResultsList {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 420px;
+    overflow-y: auto;
+}
+
+.frameCard {
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+    background: #fff;
+    font-size: 14px;
+    line-height: 1.5;
 }
 
 .supplierBtn {
